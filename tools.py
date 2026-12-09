@@ -144,3 +144,23 @@ class Toolbox:
             "refund": refund,
             "needs_approval": refund > 300,
         }
+
+    # AI-assisted (Claude), checked by me
+    def issue_refund(self, order_id, amount):
+        """Record a refund. Only one refund is allowed for each order."""
+        order = self.get_order(order_id)
+        if "error" in order:
+            return order
+        order_id = order["order_id"]
+        if any(r["order_id"] == order_id for r in self.refunds):
+            return {"error": f"order {order_id} already refunded"}
+        refund = {"order_id": order_id, "amount": amount, "refund_id": "RF-" + order_id}
+        self.refunds.append(refund)
+        return dict(refund)   # a copy, so changing the answer cannot change self.refunds
+
+    def escalate_to_human(self, order_id, summary):
+        """Open a ticket for a supervisor: ESC-001, ESC-002, ..."""
+        ticket = f"ESC-{len(self.escalations) + 1:03d}"
+        result = {"ticket": ticket, "message": "A supervisor will call you within 2 hours."}
+        self.escalations.append(dict(result))
+        return result
