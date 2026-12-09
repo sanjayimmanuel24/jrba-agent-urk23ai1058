@@ -12,6 +12,7 @@ import re
 from rag import PolicySearch
 
 
+# AI-assisted (Claude), checked by me
 def _tool(name, description, properties):
     """Build one tool definition in the standard function-calling format.
 
@@ -63,6 +64,7 @@ TOOLS = [
 SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in TOOLS}
 
 
+# AI-assisted (Claude), checked by me
 def matches_type(value, type_name):
     """True if value has the schema type. True/False are NOT integers here,
     even though Python treats bool as a kind of int."""
@@ -96,6 +98,7 @@ class Toolbox:
         self.refunds = []
         self.escalations = []
 
+    # AI-assisted (Claude), checked by me
     def get_order(self, order_id):
         order_id = order_id.strip().upper()
         row = self.orders.get(order_id)
@@ -115,6 +118,7 @@ class Toolbox:
             "late_minutes": late,
         }
 
+    # AI-assisted (Claude), checked by me
     def check_pincode(self, pincode):
         if not re.fullmatch(r"[0-9]{6}", pincode):
             return {"error": "pincode must have 6 digits"}
@@ -143,7 +147,12 @@ class Toolbox:
                              "only delivered orders can be refunded"}
         if reason == "late":
             late = order["late_minutes"]
-            percent = 50 if late >= 60 else 25 if late >= 30 else 0
+            if late >= 60:
+                percent = 50
+            elif late >= 30:
+                percent = 25
+            else:
+                percent = 0
         elif reason == "quality":
             percent = 50
         elif reason == "wrong_item":
@@ -166,12 +175,14 @@ class Toolbox:
         if "error" in order:
             return order
         order_id = order["order_id"]
-        if any(r["order_id"] == order_id for r in self.refunds):
-            return {"error": f"order {order_id} already refunded"}
+        for old in self.refunds:
+            if old["order_id"] == order_id:
+                return {"error": f"order {order_id} already refunded"}
         refund = {"order_id": order_id, "amount": amount, "refund_id": "RF-" + order_id}
         self.refunds.append(refund)
         return dict(refund)   # a copy, so changing the answer cannot change self.refunds
 
+    # AI-assisted (Claude), checked by me
     def escalate_to_human(self, order_id, summary):
         """Open a ticket for a supervisor: ESC-001, ESC-002, ..."""
         ticket = f"ESC-{len(self.escalations) + 1:03d}"
@@ -189,13 +200,13 @@ class Toolbox:
         A wrong type is an error, never converted: "55" is not 55 for a refund.
         """
         try:
-            schema = SCHEMAS.get(name)
-            if schema is None:
+            if not isinstance(name, str) or name not in SCHEMAS:
                 return {"error": f"unknown tool: {name}"}
+            schema = SCHEMAS[name]
             if isinstance(arguments, str):
                 try:
                     arguments = json.loads(arguments)
-                except ValueError:
+                except (ValueError, RecursionError):   # RecursionError: absurdly deep nesting
                     return {"error": "arguments are not valid JSON"}
             if not isinstance(arguments, dict):
                 return {"error": "arguments are not valid JSON"}
