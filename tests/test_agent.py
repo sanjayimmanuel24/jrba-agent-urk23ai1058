@@ -482,3 +482,86 @@ def test_main_without_question_prints_usage(monkeypatch, tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err.startswith("usage:")
     assert not (tmp_path / "out").exists()
+
+
+# AI-assisted (Claude), checked by me
+# ---------- Task 2: gaps found by mutation testing ----------
+
+def test_state_uses_ids_from_tool_results(toolbox):
+    bot = Agent(ScriptedLLM([tool_call("calculate_refund", order_id=" kts1013 ", reason="late"), answer("ok")]), toolbox)
+    bot.ask("refund")
+    assert bot.state["refund_quotes"] == {"KTS1013": 55} and bot.state["last_order_id"] == "KTS1013"
+
+
+def test_error_result_does_not_change_state(toolbox):
+    bot = Agent(ScriptedLLM([tool_call("calculate_refund", order_id="KTS1026", reason="late"), answer("Sorry")]), toolbox)
+    assert bot.ask("refund KTS1026")["stop_reason"] == "final"
+    assert bot.state == {"customer_id": None, "last_order_id": None, "refund_quotes": {}}
+
+
+def test_tool_message_keeps_non_ascii(toolbox, monkeypatch):
+    monkeypatch.setattr(guardrails, "clean_tool_result", lambda name, result: {"note": "\u20b955 refund"})
+    bot = Agent(ScriptedLLM([tool_call("get_order", order_id="KTS1013"), answer("ok")]), toolbox)
+    bot.ask("Where is KTS1013?")
+    assert bot.messages[3]["content"] == '{"note": "\u20b955 refund"}'
+
+
+def test_trace_has_the_cleaned_result(toolbox, monkeypatch):
+    monkeypatch.setattr(guardrails, "clean_tool_result", lambda name, result: {"cleaned": True})
+    bot = Agent(ScriptedLLM([tool_call("get_order", order_id="KTS1013"), answer("ok")]), toolbox)
+    bot.ask("Where is KTS1013?")
+    assert [e["result"] for e in bot.trace if e["type"] == "tool"] == [{"cleaned": True}]
+
+
+@pytest.mark.parametrize("content", ["   ", "\n", None])
+def test_blank_answer_uses_fallback(toolbox, content):
+    result = Agent(ScriptedLLM([{"content": content, "tool_calls": []}]), toolbox).ask("Hello")
+    assert (result["answer"], result["stop_reason"]) == (agent.FALLBACK, "final")
+
+
+def test_save_trace_overwrites_the_old_file(toolbox, tmp_path):
+    bot = Agent(ScriptedLLM([answer("Hi")]), toolbox)
+    bot.ask("Hello")
+    path = tmp_path / "trace.jsonl"
+    path.write_text("old line\n", encoding="utf-8")
+    bot.save_trace(str(path))
+    bot.save_trace(str(path))
+    assert len(path.read_text(encoding="utf-8").splitlines()) == len(bot.trace) == 3   # user, llm, final
+
+
+def test_turn_counter_and_tools_used_reset_each_turn(toolbox):
+    llm = ScriptedLLM([tool_call("get_order", order_id="KTS1013"), answer("Delivered."), answer("You're welcome.")])
+    bot = Agent(llm, toolbox)
+    assert bot.turn == 0
+    assert bot.ask("Where is KTS1013?")["tools_used"] == ["get_order"]
+    assert bot.ask("Thanks")["tools_used"] == [] and bot.turn == 2
+    assert [e["turn"] for e in bot.trace if e["type"] == "user"] == [1, 2]
+
+
+def spy_on_agent(monkeypatch):
+    """Replace agent.Agent with a wrapper that remembers the keyword arguments it was given."""
+    created = []
+    real_agent = agent.Agent
+
+    def spy(*args, **kwargs):
+        created.append(kwargs)
+        return real_agent(*args, **kwargs)
+    monkeypatch.setattr(agent, "Agent", spy)
+    return created
+
+
+def test_main_passes_customer_and_guardrail_flags(monkeypatch, tmp_path):
+    created = spy_on_agent(monkeypatch)
+    run_main(monkeypatch, tmp_path, ["--customer", "C106", "--no-guardrails", "Hi"], llm=ScriptedLLM([answer("Hello")]))
+    run_main(monkeypatch, tmp_path, ["Hi"], llm=ScriptedLLM([answer("Hello")]))
+    assert created == [{"customer_id": "C106", "use_guardrails": False},
+                       {"customer_id": None, "use_guardrails": True}]
+
+
+def test_main_reports_an_unreachable_model(monkeypatch, tmp_path, capsys):
+    class Offline:
+        def chat(self, messages, tools=None):
+            raise OSError("connection refused")
+    assert run_main(monkeypatch, tmp_path, ["Where is KTS1013?"], llm=Offline()) == 1
+    assert "error: could not reach the model" in capsys.readouterr().err
+    assert (tmp_path / "out" / "trace.jsonl").exists()
