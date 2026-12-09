@@ -901,3 +901,9 @@ def test_trim_history_sizes(max_messages, expected):
                                       {"content": "Hi", "tool_calls": None}])
 def test_should_stop_without_tool_calls(response):
     assert agent_utils.should_stop(2, 6, response) is True
+
+
+@pytest.mark.parametrize("step, expected", [(1, False), (5, False), (6, True), (7, True)])
+def test_should_stop_when_step_reaches_max_steps(step, expected):
+    response = {"content": "", "tool_calls": [{"name": "get_order", "arguments": {}}]}
+    assert agent_utils.should_stop(step, 6, response) is expected
