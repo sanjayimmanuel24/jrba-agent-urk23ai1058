@@ -930,3 +930,31 @@ def test_estimate_tokens_rounds_up(text, tokens):
 def test_redact_phone_keeps_the_last_4_digits():
     assert agent_utils.redact_phone("Call 9876543210 or 044-2345678") == "Call XXXXXX3210 or 044-2345678"
     assert agent_utils.redact_phone("Not a mobile: 1234567890, 98765432101") == "Not a mobile: 1234567890, 98765432101"
+
+
+# ---------- Task 4: edge cases found by mutation testing (no new bugs) ----------
+
+def test_parse_tool_call_without_arguments_gives_empty_dict():
+    assert agent_utils.parse_tool_call('Action: {"name": "check_pincode"}') == ("check_pincode", {})
+
+
+@pytest.mark.parametrize("text", ['Action: {"name": "get_order"', "no open brace here }"])
+def test_parse_tool_call_unbalanced_braces_is_none(text):
+    assert agent_utils.parse_tool_call(text) is None
+
+
+def test_trim_history_short_history_is_a_new_list():
+    messages = history(2)
+    result = agent_utils.trim_history(messages, 5)
+    assert result == messages and result is not messages
+
+
+def test_is_repeated_call_missing_arguments_count_as_empty():
+    assert agent_utils.is_repeated_call({"name": "check_pincode"}, {"name": "check_pincode"}) is True
+    assert agent_utils.is_repeated_call({"name": "check_pincode"}, {"name": "check_pincode", "arguments": {"pincode": "641011"}}) is False
+
+
+@pytest.mark.parametrize("text, expected", [("987654321", "987654321"), ("5876543210", "5876543210"),
+                                            ("6876543210", "XXXXXX3210"), ("9999999999", "XXXXXX9999")])
+def test_redact_phone_pattern_edges(text, expected):
+    assert agent_utils.redact_phone(text) == expected
