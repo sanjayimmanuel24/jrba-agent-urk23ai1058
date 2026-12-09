@@ -862,3 +862,20 @@ def test_evals_main_rejects_a_file_that_is_not_a_list(monkeypatch, tmp_path, cap
     (tmp_path / "obj.json").write_text('{"id": "X"}', encoding="utf-8")
     assert run_evals_main(monkeypatch, tmp_path, ["obj.json"]) == 1
     assert "must hold a list of cases" in capsys.readouterr().err
+
+
+# AI-assisted (Claude), checked by me
+# ---------- Task 4: one test per agent_utils bug (written first, failed, then the fix) ----------
+
+def test_parse_tool_call_reads_nested_arguments():
+    text = 'Action: {"name": "get_order", "arguments": {"order_id": "KTS1004"}}'
+    assert agent_utils.parse_tool_call(text) == ("get_order", {"order_id": "KTS1004"})
+
+
+def test_parse_tool_call_inside_json_fences():
+    text = 'Action:\n```json\n{"name": "calculate_refund", "arguments": {"order_id": "KTS1013", "reason": "late"}}\n```'
+    assert agent_utils.parse_tool_call(text) == ("calculate_refund", {"order_id": "KTS1013", "reason": "late"})
+
+
+def test_parse_tool_call_without_json_is_none():
+    assert agent_utils.parse_tool_call("I will answer directly.") is None
