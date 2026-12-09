@@ -221,3 +221,23 @@ def test_direct_call_raises_but_call_returns_an_error(toolbox):
     with pytest.raises(TypeError):
         toolbox.issue_refund("KTS1013")   # amount missing: Python raises
     assert toolbox.call("issue_refund", {"order_id": "KTS1013"}) == {"error": "missing argument: amount"}
+
+
+# AI-assisted (Claude), checked by me
+# ---------- Task 1: edge cases found in review ----------
+
+def test_search_uses_the_current_chunks():
+    ps = rag.PolicySearch()
+    ps.chunks = [{"id": "x.md#1", "source": "x.md", "text": "alpha beta"},
+                 {"id": "x.md#2", "source": "x.md", "text": "gamma"}]
+    assert [r["id"] for r in ps.search("alpha")] == ["x.md#1"]
+
+
+def test_load_chunks_ignores_a_folder_named_like_a_file(tmp_path):
+    (tmp_path / "old.md").mkdir()
+    (tmp_path / "a.md").write_text("Only para.\n", encoding="utf-8")
+    assert [c["id"] for c in rag.load_chunks(str(tmp_path))] == ["a.md#1"]
+
+
+def test_call_unknown_tool_that_is_not_a_string(toolbox):
+    assert toolbox.call(["get_order"], {}) == {"error": "unknown tool: ['get_order']"}
