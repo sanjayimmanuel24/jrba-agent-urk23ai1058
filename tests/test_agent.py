@@ -879,3 +879,19 @@ def test_parse_tool_call_inside_json_fences():
 
 def test_parse_tool_call_without_json_is_none():
     assert agent_utils.parse_tool_call("I will answer directly.") is None
+
+
+def history(n):
+    return [{"role": "system", "content": "S"}] + [{"role": "user", "content": f"m{i}"} for i in range(1, n + 1)]
+
+
+def test_trim_history_keeps_the_system_message():
+    assert [m["content"] for m in agent_utils.trim_history(history(9), 4)] == ["S", "m7", "m8", "m9"]
+
+
+@pytest.mark.parametrize("max_messages, expected", [(1, ["S"]), (2, ["S", "m9"]), (10, ["S"] + [f"m{i}" for i in range(1, 10)]),
+                                                    (50, ["S"] + [f"m{i}" for i in range(1, 10)])])
+def test_trim_history_sizes(max_messages, expected):
+    messages = history(9)
+    assert [m["content"] for m in agent_utils.trim_history(messages, max_messages)] == expected
+    assert len(messages) == 10   # the agent's own list is not changed
