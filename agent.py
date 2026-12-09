@@ -13,6 +13,7 @@ import guardrails
 from llm import OllamaLLM, RuleLLM
 from tools import TOOLS, Toolbox
 
+# AI-assisted (Claude), checked by me
 SYSTEM_PROMPT = (
     "You are the customer support agent of Kurinji Tiffin Service (KTS), a home-style "
     "South Indian food delivery service. "
@@ -44,12 +45,14 @@ class Agent:
         self.turn = 0          # the turn counter: 1 for the first question, 2 for the next...
         self.tools_used = []   # names of the tools that ran in the current turn
 
+    # AI-assisted (Claude), checked by me
     def record(self, event_type, **fields):
         """Add one trace event. Every event starts with the turn and the type."""
         event = {"turn": self.turn, "type": event_type}
         event.update(fields)
         self.trace.append(event)
 
+    # AI-assisted (Claude), checked by me
     def finish(self, answer, stop_reason, steps):
         """End the turn: remember the answer, trace it and return the result."""
         self.messages.append({"role": "assistant", "content": answer})
@@ -97,6 +100,8 @@ class Agent:
                         pass   # leave it as a string: toolbox.call() reports the error
 
                 # The same tool with the same arguments twice in a row is a loop.
+                # sort_keys: {"a": 1, "b": 2} and {"b": 2, "a": 1} give the same text.
+                # default=str: a value JSON cannot write becomes text instead of crashing.
                 this_call = (name, json.dumps(arguments, sort_keys=True, default=str))
                 if this_call == previous_call:
                     self.record("loop_detected", name=name, arguments=arguments)
@@ -127,6 +132,7 @@ class Agent:
 
         return self.finish(FALLBACK, "max_steps", self.max_steps)
 
+    # AI-assisted (Claude), checked by me
     def save_trace(self, path="out/trace.jsonl"):
         """Write every trace event as one line of JSON (JSON Lines)."""
         folder = os.path.dirname(path)
@@ -154,11 +160,13 @@ def main(argv=None):
     parser.add_argument("questions", nargs="*", help="one or more questions, in order")
     args = parser.parse_args(argv)
 
-    questions = [q for q in args.questions if q.strip()]
+    questions = [q for q in args.questions if q.strip()]   # a blank question counts as none
     if not questions:
         parser.print_usage(sys.stderr)
         return 1
 
+    if hasattr(sys.stdout, "reconfigure"):   # a character the console cannot show becomes "?", not a crash
+        sys.stdout.reconfigure(errors="replace")
     llm = OllamaLLM(args.ollama) if args.ollama else RuleLLM()
     bot = Agent(llm, Toolbox(), customer_id=args.customer, use_guardrails=not args.no_guardrails)
     try:
@@ -166,7 +174,7 @@ def main(argv=None):
             result = bot.ask(question)
             print(f"You: {question}")
             print(f"Agent: {result['answer']}")
-            tools_text = ",".join(result["tools_used"]) or "-"
+            tools_text = ",".join(str(name) for name in result["tools_used"]) or "-"
             print(f"[stop={result['stop_reason']} steps={result['steps']} tools={tools_text}]")
     except OSError as e:   # e.g. Ollama is not running
         print(f"error: could not reach the model: {e}", file=sys.stderr)
