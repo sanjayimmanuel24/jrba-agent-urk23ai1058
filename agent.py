@@ -52,3 +52,73 @@ class Agent:
         self.record("final", answer=answer, stop_reason=stop_reason)
         return {"answer": answer, "stop_reason": stop_reason, "steps": steps,
                 "tools_used": list(self.tools_used)}
+
+    # AI-assisted (Claude), checked by me
+    def ask(self, question):
+        """Answer one customer message. Returns answer, stop_reason, steps and tools_used.
+
+        steps = how many times the model was called in this turn.
+        """
+        self.turn += 1
+        self.tools_used = []
+        self.record("user", content=question)
+
+        if self.use_guardrails:
+            refusal = guardrails.check_input(question)
+            if refusal:
+                self.messages.append({"role": "user", "content": question})
+                self.record("blocked_input")
+                return self.finish(refusal, "blocked_input", 0)
+
+        self.messages.append({"role": "user", "content": question})
+        previous_call = None   # (name, arguments as sorted JSON) of the last call in this turn
+
+        for step in range(1, self.max_steps + 1):
+            response = self.llm.chat(self.messages, TOOLS)
+            calls = response.get("tool_calls") or []
+            content = response.get("content") or ""
+            self.record("llm", step=step, content=content, tool_calls=calls)
+
+            if not calls:   # no tool calls: this is the model's final answer
+                return self.finish(content if content.strip() else FALLBACK, "final", step)
+
+            self.messages.append({"role": "assistant", "content": content, "tool_calls": calls})
+            for call in calls:
+                name = call.get("name")
+                arguments = call.get("arguments", {})
+                if isinstance(arguments, str):
+                    try:
+                        arguments = json.loads(arguments)
+                    except ValueError:
+                        pass   # leave it as a string: toolbox.call() reports the error
+
+                # The same tool with the same arguments twice in a row is a loop.
+                this_call = (name, json.dumps(arguments, sort_keys=True, default=str))
+                if this_call == previous_call:
+                    self.record("loop_detected", name=name, arguments=arguments)
+                    return self.finish(FALLBACK, "loop_detected", step)
+                previous_call = this_call
+
+                reason = None
+                if self.use_guardrails:
+                    reason = guardrails.check_tool_call(name, arguments, self.state, self.toolbox)
+                if reason:
+                    result = {"error": "blocked by guardrail: " + reason}
+                    self.record("blocked", step=step, name=name, arguments=arguments, reason=reason)
+                else:
+                    result = self.toolbox.call(name, arguments)
+                    self.tools_used.append(name)
+                    if self.use_guardrails:
+                        result = guardrails.clean_tool_result(name, result)
+                    self.record("tool", step=step, name=name, arguments=arguments, result=result)
+
+                if "error" not in result:
+                    if "order_id" in result:
+                        self.state["last_order_id"] = result["order_id"]
+                    if name == "calculate_refund":
+                        self.state["refund_quotes"][result["order_id"]] = result["refund"]
+
+                self.messages.append({"role": "tool", "name": name,
+                                      "content": json.dumps(result, ensure_ascii=False, sort_keys=True)})
+
+        return self.finish(FALLBACK, "max_steps", self.max_steps)
