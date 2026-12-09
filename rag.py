@@ -3,8 +3,12 @@
 The documents in docs/ are split into paragraphs ("chunks") and every chunk is
 scored against the question with BM25. The best chunks are returned.
 """
+import math
 import os
 import re
+
+K1 = 1.5   # BM25: how fast extra repeats of a word stop adding score
+B = 0.75   # BM25: how much long chunks are penalised
 
 STOPWORDS = {
     "a", "an", "the", "is", "are", "was", "to", "of", "and", "or", "in", "on",
@@ -41,3 +45,43 @@ def load_chunks(docs_dir="docs"):
             number += 1
             chunks.append({"id": f"{name}#{number}", "source": name, "text": block})
     return chunks
+
+
+# AI-assisted (Claude), checked by me
+class PolicySearch:
+    """BM25 search over the policy chunks."""
+
+    def __init__(self, docs_dir="docs"):
+        self.chunks = load_chunks(docs_dir)
+        self.chunk_words = [tokenize(c["text"]) for c in self.chunks]
+        lengths = [len(words) for words in self.chunk_words]
+        self.avgdl = sum(lengths) / len(lengths) if lengths else 0
+
+    def score(self, query_words, words):
+        """BM25 score of one chunk (its word list) for a set of different query words."""
+        n = len(self.chunks)
+        dl = len(words)
+        total = 0.0
+        for w in sorted(query_words):
+            tf = words.count(w)
+            if tf == 0:
+                continue
+            df = sum(1 for chunk_words in self.chunk_words if w in chunk_words)
+            idf = math.log(1 + (n - df + 0.5) / (df + 0.5))
+            total += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * dl / self.avgdl))
+        return total
+
+    def search(self, query, k=3):
+        """Return up to k chunks, best first: dicts with id, source, text and score.
+
+        Equal scores are ordered by id A-Z, and a chunk with score 0 is never returned.
+        """
+        query_words = set(tokenize(query))
+        results = []
+        for chunk, words in zip(self.chunks, self.chunk_words):
+            score = round(self.score(query_words, words), 3)
+            if score > 0:
+                results.append({"id": chunk["id"], "source": chunk["source"],
+                                "text": chunk["text"], "score": score})
+        results.sort(key=lambda r: (-r["score"], r["id"]))
+        return results[:k]
