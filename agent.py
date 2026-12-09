@@ -4,10 +4,14 @@ One turn: send the conversation to the model -> if it asks for tools, run them a
 add the results to the conversation -> ask the model again. The turn stops when the
 model gives a final answer, or when a safety limit is reached.
 """
+import argparse
 import json
+import os
+import sys
 
 import guardrails
-from tools import TOOLS
+from llm import OllamaLLM, RuleLLM
+from tools import TOOLS, Toolbox
 
 SYSTEM_PROMPT = (
     "You are the customer support agent of Kurinji Tiffin Service (KTS), a home-style "
@@ -122,3 +126,55 @@ class Agent:
                                       "content": json.dumps(result, ensure_ascii=False, sort_keys=True)})
 
         return self.finish(FALLBACK, "max_steps", self.max_steps)
+
+    def save_trace(self, path="out/trace.jsonl"):
+        """Write every trace event as one line of JSON (JSON Lines)."""
+        folder = os.path.dirname(path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            for event in self.trace:
+                f.write(json.dumps(event) + "\n")
+        return path
+
+
+# AI-assisted (Claude), checked by me
+def main(argv=None):
+    """python agent.py [--customer C106] [--ollama MODEL] [--no-guardrails] "<question>" ...
+
+    Every question is one turn of the same conversation.
+    """
+    parser = argparse.ArgumentParser(
+        description="Kurinji Tiffin Service support agent",
+        usage='python agent.py [--customer C106] [--ollama MODEL] [--no-guardrails] '
+              '"<question>" ["<next question>" ...]')
+    parser.add_argument("--customer", help="customer id, e.g. C106")
+    parser.add_argument("--ollama", metavar="MODEL", help="use a local Ollama model instead of RuleLLM")
+    parser.add_argument("--no-guardrails", action="store_true", help="turn the guardrails off")
+    parser.add_argument("questions", nargs="*", help="one or more questions, in order")
+    args = parser.parse_args(argv)
+
+    questions = [q for q in args.questions if q.strip()]
+    if not questions:
+        parser.print_usage(sys.stderr)
+        return 1
+
+    llm = OllamaLLM(args.ollama) if args.ollama else RuleLLM()
+    bot = Agent(llm, Toolbox(), customer_id=args.customer, use_guardrails=not args.no_guardrails)
+    try:
+        for question in questions:
+            result = bot.ask(question)
+            print(f"You: {question}")
+            print(f"Agent: {result['answer']}")
+            tools_text = ",".join(result["tools_used"]) or "-"
+            print(f"[stop={result['stop_reason']} steps={result['steps']} tools={tools_text}]")
+    except OSError as e:   # e.g. Ollama is not running
+        print(f"error: could not reach the model: {e}", file=sys.stderr)
+        return 1
+    finally:
+        bot.save_trace()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
