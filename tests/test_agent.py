@@ -919,3 +919,14 @@ def test_should_stop_when_step_reaches_max_steps(step, expected):
 ])
 def test_is_repeated_call_needs_same_name_and_arguments(previous, current, expected):
     assert agent_utils.is_repeated_call(previous, current) is expected
+
+
+@pytest.mark.parametrize("text, tokens", [("", 0), ("a", 1), ("abcd", 1), ("abcde", 2), ("abcdefgh", 2),
+                                          ("Where is my order KTS1013?", 7)])
+def test_estimate_tokens_rounds_up(text, tokens):
+    assert agent_utils.estimate_tokens(text) == tokens
+
+
+def test_redact_phone_keeps_the_last_4_digits():
+    assert agent_utils.redact_phone("Call 9876543210 or 044-2345678") == "Call XXXXXX3210 or 044-2345678"
+    assert agent_utils.redact_phone("Not a mobile: 1234567890, 98765432101") == "Not a mobile: 1234567890, 98765432101"
