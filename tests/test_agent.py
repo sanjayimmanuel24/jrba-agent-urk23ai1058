@@ -895,3 +895,9 @@ def test_trim_history_sizes(max_messages, expected):
     messages = history(9)
     assert [m["content"] for m in agent_utils.trim_history(messages, max_messages)] == expected
     assert len(messages) == 10   # the agent's own list is not changed
+
+
+@pytest.mark.parametrize("response", [{"content": "Hi"}, {"content": "Hi", "tool_calls": []},
+                                      {"content": "Hi", "tool_calls": None}])
+def test_should_stop_without_tool_calls(response):
+    assert agent_utils.should_stop(2, 6, response) is True
