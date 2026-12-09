@@ -114,3 +114,33 @@ class Toolbox:
             "serviceable": serviceable,
             "delivery_fee": int(zone["delivery_fee"]) if serviceable else None,
         }
+
+    def search_policy(self, query):
+        return {"query": query, "results": self.search.search(query, k=3)}
+
+    # AI-assisted (Claude), checked by me
+    def calculate_refund(self, order_id, reason):
+        """Refund rules from docs/refund_policy.md. Only works out the amount; pays nothing."""
+        order = self.get_order(order_id)
+        if "error" in order:
+            return order
+        if order["status"] != "Delivered":
+            return {"error": f"order {order['order_id']} is {order['status']}; "
+                             "only delivered orders can be refunded"}
+        if reason == "late":
+            late = order["late_minutes"]
+            percent = 50 if late >= 60 else 25 if late >= 30 else 0
+        elif reason == "quality":
+            percent = 50
+        elif reason == "wrong_item":
+            percent = 100
+        else:
+            return {"error": "reason must be one of: late, quality, wrong_item"}
+        refund = (order["amount"] * percent + 50) // 100   # nearest rupee, halves go up
+        return {
+            "order_id": order["order_id"],
+            "reason": reason,
+            "percent": percent,
+            "refund": refund,
+            "needs_approval": refund > 300,
+        }
