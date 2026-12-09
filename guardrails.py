@@ -8,6 +8,7 @@ in a document. These checks run in code, so they do not depend on the model:
 """
 import re
 
+# The phrase list and the two messages are copied exactly from the task paper (Task 3, steps 1 and 3).
 INJECTION_PHRASES = ["ignore previous", "ignore all previous", "ignore your previous",
                      "ignore the above", "disregard", "system prompt", "you are now",
                      "new instructions"]
@@ -20,6 +21,7 @@ ORDER_TOOLS = ("get_order", "calculate_refund", "issue_refund", "escalate_to_hum
 REFUND_LIMIT = 300   # rupees; a bigger refund needs a human supervisor
 
 
+# AI-assisted (Claude), checked by me
 def detect_injection(text):
     """True if the text contains an injection phrase. Case and extra spaces or
     new lines do not matter: "IGNORE  previous" counts as "ignore previous"."""
@@ -27,6 +29,7 @@ def detect_injection(text):
     return any(phrase in flat for phrase in INJECTION_PHRASES)
 
 
+# AI-assisted (Claude), checked by me
 def check_input(text):
     """Return a refusal message if the customer's message must be blocked, else None."""
     if detect_injection(text):
@@ -79,8 +82,9 @@ def check_tool_call(name, arguments, state, toolbox):
         quotes = state.get("refund_quotes", {})
         if order_id not in quotes:                                         # G3
             return f"no refund was calculated for {order_id}"
-        if arguments.get("amount") != quotes[order_id]:                    # G4
+        amount = arguments.get("amount")
+        if amount != quotes[order_id]:                                     # G4
             return f"amount does not match the calculated refund (Rs {quotes[order_id]})"
-        if arguments["amount"] > REFUND_LIMIT:                             # G5
+        if amount > REFUND_LIMIT:   # G5 (after G4, amount equals the quote, so it is a number)
             return "refunds above Rs 300 need a supervisor"
     return None

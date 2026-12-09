@@ -95,9 +95,10 @@ def main(argv=None):
             print(f"{result['id']} FAIL {result['failures'][0]}")
     print(f"Passed: {report['passed']}/{report['total']} ({report['pass_rate']}%)")
 
+    report["use_guardrails"] = not args.no_guardrails   # saved in the file, so you know which run it was
     os.makedirs("out", exist_ok=True)
     with open(os.path.join("out", "eval_report.json"), "w", encoding="utf-8") as f:
-        json.dump(dict(report, use_guardrails=not args.no_guardrails), f, indent=2, ensure_ascii=False)
+        json.dump(report, f, indent=2, ensure_ascii=False)
     return 0
 
 
