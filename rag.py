@@ -6,6 +6,7 @@ scored against the question with BM25. The best chunks are returned.
 import math
 import os
 import re
+import sys
 
 K1 = 1.5   # BM25: how fast extra repeats of a word stop adding score
 B = 0.75   # BM25: how much long chunks are penalised
@@ -85,3 +86,20 @@ class PolicySearch:
                                 "text": chunk["text"], "score": score})
         results.sort(key=lambda r: (-r["score"], r["id"]))
         return results[:k]
+
+
+# AI-assisted (Claude), checked by me
+def main(argv=None):
+    """python rag.py "<question>" - print score, id and the first 70 characters of each result."""
+    args = sys.argv[1:] if argv is None else argv
+    question = " ".join(args).strip()
+    if not question:
+        print('usage: python rag.py "<question>"', file=sys.stderr)
+        return 1
+    for result in PolicySearch().search(question):
+        print(f"{result['score']:.3f} {result['id']} {result['text'][:70]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
