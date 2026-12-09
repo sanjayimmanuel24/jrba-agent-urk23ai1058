@@ -4,6 +4,11 @@ The model cannot see KTS's data. It can only ask for a tool by name with argumen
 for example {"name": "get_order", "arguments": {"order_id": "KTS1004"}}.
 Toolbox.call() checks every such request before it runs the tool.
 """
+import csv
+import os
+import re
+
+from rag import PolicySearch
 
 
 def _tool(name, description, properties):
@@ -52,3 +57,60 @@ TOOLS = [
           {"order_id": {"type": "string", "description": "Order id the complaint is about"},
            "summary": {"type": "string", "description": "Short summary of the problem for the supervisor"}}),
 ]
+
+
+def minutes(hhmm):
+    """Turn a time like "20:45" into minutes after midnight (1245)."""
+    hours, mins = hhmm.split(":")
+    return int(hours) * 60 + int(mins)
+
+
+def read_csv(path, key):
+    """Read a CSV file into a dict: value of the key column -> the row (a dict of strings)."""
+    with open(path, newline="", encoding="utf-8") as f:
+        return {row[key]: row for row in csv.DictReader(f)}
+
+
+# AI-assisted (Claude), checked by me
+class Toolbox:
+    """KTS's order data and policy search, with one method per tool."""
+
+    def __init__(self, data_dir="data", docs_dir="docs"):
+        self.orders = read_csv(os.path.join(data_dir, "orders.csv"), "order_id")
+        self.zones = read_csv(os.path.join(data_dir, "zones.csv"), "pincode")
+        self.search = PolicySearch(docs_dir)
+        self.refunds = []
+        self.escalations = []
+
+    def get_order(self, order_id):
+        order_id = order_id.strip().upper()
+        row = self.orders.get(order_id)
+        if row is None:
+            return {"error": f"order {order_id} not found"}
+        delivered = row["delivered_time"] or None
+        late = minutes(delivered) - minutes(row["promised_time"]) if delivered else None
+        return {
+            "order_id": row["order_id"],
+            "customer_id": row["customer_id"],
+            "items": row["items"],
+            "payment": row["payment"],
+            "status": row["status"],
+            "promised_time": row["promised_time"],
+            "amount": int(row["amount"]),
+            "delivered_time": delivered,
+            "late_minutes": late,
+        }
+
+    def check_pincode(self, pincode):
+        if not re.fullmatch(r"[0-9]{6}", pincode):
+            return {"error": "pincode must have 6 digits"}
+        zone = self.zones.get(pincode)
+        if zone is None:
+            return {"pincode": pincode, "area": None, "serviceable": False, "delivery_fee": None}
+        serviceable = zone["serviceable"] == "Yes"
+        return {
+            "pincode": pincode,
+            "area": zone["area"],
+            "serviceable": serviceable,
+            "delivery_fee": int(zone["delivery_fee"]) if serviceable else None,
+        }
