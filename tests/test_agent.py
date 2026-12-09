@@ -907,3 +907,15 @@ def test_should_stop_without_tool_calls(response):
 def test_should_stop_when_step_reaches_max_steps(step, expected):
     response = {"content": "", "tool_calls": [{"name": "get_order", "arguments": {}}]}
     assert agent_utils.should_stop(step, 6, response) is expected
+
+
+@pytest.mark.parametrize("previous, current, expected", [
+    ({"name": "get_order", "arguments": {"order_id": "KTS1004"}}, {"name": "get_order", "arguments": {"order_id": "KTS1013"}}, False),
+    ({"name": "get_order", "arguments": {"order_id": "KTS1004"}}, {"name": "get_order", "arguments": {"order_id": "KTS1004"}}, True),
+    ({"name": "calculate_refund", "arguments": {"order_id": "KTS1013", "reason": "late"}},
+     {"name": "calculate_refund", "arguments": {"reason": "late", "order_id": "KTS1013"}}, True),
+    ({"name": "get_order", "arguments": {"order_id": "KTS1004"}}, {"name": "calculate_refund", "arguments": {"order_id": "KTS1004"}}, False),
+    (None, {"name": "get_order", "arguments": {"order_id": "KTS1004"}}, False),
+])
+def test_is_repeated_call_needs_same_name_and_arguments(previous, current, expected):
+    assert agent_utils.is_repeated_call(previous, current) is expected
