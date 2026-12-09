@@ -5,6 +5,7 @@ for example {"name": "get_order", "arguments": {"order_id": "KTS1004"}}.
 Toolbox.call() checks every such request before it runs the tool.
 """
 import csv
+import json
 import os
 import re
 
@@ -57,6 +58,19 @@ TOOLS = [
           {"order_id": {"type": "string", "description": "Order id the complaint is about"},
            "summary": {"type": "string", "description": "Short summary of the problem for the supervisor"}}),
 ]
+
+# tool name -> its "parameters" schema, used by Toolbox.call() to check arguments
+SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in TOOLS}
+
+
+def matches_type(value, type_name):
+    """True if value has the schema type. True/False are NOT integers here,
+    even though Python treats bool as a kind of int."""
+    if type_name == "string":
+        return isinstance(value, str)
+    if type_name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    return False
 
 
 def minutes(hhmm):
@@ -164,3 +178,40 @@ class Toolbox:
         result = {"ticket": ticket, "message": "A supervisor will call you within 2 hours."}
         self.escalations.append(dict(result))
         return result
+
+    # AI-assisted (Claude), checked by me
+    def call(self, name, arguments):
+        """The only way the agent runs a tool. It never raises: it returns the
+        tool's dict, or {"error": ...} so the model can correct itself.
+
+        Checks, in this order: unknown tool, bad JSON, missing argument, then for
+        each argument given: unexpected argument, wrong type, value not in the enum.
+        A wrong type is an error, never converted: "55" is not 55 for a refund.
+        """
+        try:
+            schema = SCHEMAS.get(name)
+            if schema is None:
+                return {"error": f"unknown tool: {name}"}
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except ValueError:
+                    return {"error": "arguments are not valid JSON"}
+            if not isinstance(arguments, dict):
+                return {"error": "arguments are not valid JSON"}
+            properties = schema["properties"]
+            for arg in schema["required"]:
+                if arg not in arguments:
+                    return {"error": f"missing argument: {arg}"}
+            for arg, value in arguments.items():
+                if arg not in properties:
+                    return {"error": f"unexpected argument: {arg}"}
+                expected = properties[arg]["type"]
+                if not matches_type(value, expected):
+                    return {"error": f"argument {arg} must be {expected}"}
+                allowed = properties[arg].get("enum")
+                if allowed is not None and value not in allowed:
+                    return {"error": f"{arg} must be one of: {', '.join(allowed)}"}
+            return getattr(self, name)(**arguments)
+        except Exception as e:
+            return {"error": f"tool failed: {type(e).__name__}"}
